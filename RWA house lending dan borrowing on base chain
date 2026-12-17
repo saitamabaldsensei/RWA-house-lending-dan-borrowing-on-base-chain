@@ -1,0 +1,80 @@
+
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract BaseRWAHouseLending {
+
+    struct House {
+        address owner;
+        uint256 value;
+        bool deposited;
+    }
+
+    struct Loan {
+        address borrower;
+        uint256 amount;
+        uint256 interest;
+        bool active;
+    }
+
+    mapping(uint256 => House) public houses;
+    mapping(uint256 => Loan) public loans;
+
+    uint256 public nextHouseId;
+    uint256 public interestRate = 500; // 5%
+    uint256 public constant LTV = 5000; // 50%
+
+    event HouseRegistered(uint256 id, uint256 value);
+    event Borrowed(uint256 id, uint256 amount);
+    event Repaid(uint256 id, uint256 amount);
+
+    // Register tokenized house
+    function registerHouse(uint256 value) external {
+        uint256 id = nextHouseId++;
+
+        houses[id] = House({
+            owner: msg.sender,
+            value: value,
+            deposited: false
+        });
+
+        emit HouseRegistered(id, value);
+    }
+
+    // Borrow using house as collateral
+    function borrow(uint256 id, uint256 amount) external {
+        House storage house = houses[id];
+
+        require(house.owner == msg.sender, "Not owner");
+        require(!house.deposited, "Already collateralized");
+        require(amount <= house.value * LTV / 10000, "Exceeds LTV");
+
+        house.deposited = true;
+
+        loans[id] = Loan({
+            borrower: msg.sender,
+            amount: amount,
+            interest: amount * interestRate / 10000,
+            active: true
+        });
+
+        emit Borrowed(id, amount);
+    }
+
+    // Repay loan
+    function repay(uint256 id) external payable {
+        Loan storage loan = loans[id];
+
+        require(loan.borrower == msg.sender, "Not borrower");
+        require(loan.active, "Loan inactive");
+
+        uint256 total = loan.amount + loan.interest;
+
+        require(msg.value >= total, "Insufficient payment");
+
+        loan.active = false;
+        houses[id].deposited = false;
+
+        emit Repaid(id, total);
+    }
+}
